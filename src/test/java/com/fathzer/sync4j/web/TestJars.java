@@ -30,6 +30,18 @@ public final class TestJars {
      * @throws IOException if the sources can't be compiled or the jar can't be written
      */
     public static void build(Path jar, Map<String, String> sources, Map<String, List<String>> services) throws IOException {
+        build(jar, sources, services, Map.of());
+    }
+
+    /**
+     * Builds a jar that also contains resources.
+     * @param jar the jar file to create
+     * @param sources the sources of the classes (class name -> java source)
+     * @param services the services (full name of the interface -> names of the implementation classes)
+     * @param resources the text files (path in the jar -> content). Their folders are added to the jar, as build tools do.
+     * @throws IOException if the sources can't be compiled or the jar can't be written
+     */
+    public static void build(Path jar, Map<String, String> sources, Map<String, List<String>> services, Map<String, String> resources) throws IOException {
         final Path work = Files.createTempDirectory(jar.getParent(), "build");
         try {
             final Path src = Files.createDirectory(work.resolve("src"));
@@ -50,6 +62,17 @@ public final class TestJars {
                     for (Path file : (Iterable<Path>) files.filter(Files::isRegularFile)::iterator) {
                         add(jarOut, classes.relativize(file).toString().replace('\\', '/'), Files.readAllBytes(file));
                     }
+                }
+                final java.util.Set<String> folders = new java.util.HashSet<>();
+                for (Map.Entry<String, String> resource : resources.entrySet()) {
+                    final String name = resource.getKey();
+                    for (int slash = name.indexOf('/'); slash >= 0; slash = name.indexOf('/', slash + 1)) {
+                        final String folder = name.substring(0, slash + 1);
+                        if (folders.add(folder)) {
+                            add(jarOut, folder, new byte[0]);
+                        }
+                    }
+                    add(jarOut, name, resource.getValue().getBytes(StandardCharsets.UTF_8));
                 }
                 for (Map.Entry<String, List<String>> service : services.entrySet()) {
                     add(jarOut, "META-INF/services/" + service.getKey(), String.join("\n", service.getValue()).getBytes(StandardCharsets.UTF_8));
