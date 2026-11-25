@@ -38,6 +38,14 @@ public interface PluginContext {
     LoginManager loginManager();
 
     /**
+     * Gets what the users entered in the form of the plugin for a library (see {@link SyncPlugin#formModule()}).
+     * <br>It is the last thing that was saved, so a plugin that reads it in {@link SyncPlugin#afterSync} gets what the user entered, even after a restart of the server.
+     * @param libraryId the id of the library
+     * @return the settings, a missing node if the users saved nothing (never null)
+     */
+    JsonNode settings(String libraryId);
+
+    /**
      * Publishes a message to the users that watch a library.
      * <br>The client receives <code>{"type":"PLUGIN","plugin":"&lt;plugin id&gt;","library":"&lt;library id&gt;","data":&lt;data&gt;}</code>.
      * The web page of the server displays the messages whose data has the following optional attributes:

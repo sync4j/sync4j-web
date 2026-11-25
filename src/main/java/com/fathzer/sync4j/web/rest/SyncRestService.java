@@ -1,13 +1,17 @@
 package com.fathzer.sync4j.web.rest;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fathzer.sync4j.config.Library;
 import com.fathzer.sync4j.web.plugin.LibraryWarning;
 import com.fathzer.sync4j.web.plugin.Message;
@@ -28,11 +32,16 @@ import io.javalin.http.Context;
  * <li>POST root/sync/{id}: starts the synchronization of a library</li>
  * <li>DELETE root/sync/{id}: cancels the synchronization of a library</li>
  * <li>GET root/checks/{id}: the problems that the plugins found in a library, as a list of <code>{"plugin":..., "message":...}</code></li>
+ * <li>GET and PUT root/settings/{id}/{pluginId}: what the users entered in the form of a plugin for a library (a JSON object, empty if there is none)</li>
  * </ul>
  * All these routes need the user to be logged in (if the security is enabled): the answer is a 401 otherwise.
  */
 public class SyncRestService {
     private static final String ERROR_KEY = "error";
+    private static final String PLUGIN_ID_KEY = "pluginId";
+    /** The maximum size of the settings that a plugin form saves (in characters). */
+    static final int MAX_SETTINGS_LENGTH = 64 * 1024;
+    private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
     private static final String STATUS_KEY = "status";
     private static final String LIBRARY_ID_KEY = "id";
@@ -41,6 +50,7 @@ public class SyncRestService {
     private final SynchronizationManager manager;
     private final LoginManager loginManager;
     private final Function<Library, List<LibraryWarning>> checker;
+    private final Predicate<String> hasForm;
 
     private final Logger log = LoggerFactory.getLogger(SyncRestService.class);
 
@@ -51,9 +61,21 @@ public class SyncRestService {
      * @param checker checks a library (it returns the problems found by the plugins)
      */
     public SyncRestService(SynchronizationManager manager, LoginManager loginManager, Function<Library, List<LibraryWarning>> checker) {
+        this(manager, loginManager, checker, pluginId -> false);
+    }
+
+    /**
+     * Constructor.
+     * @param manager the synchronization manager
+     * @param loginManager the login manager
+     * @param checker checks a library (it returns the problems found by the plugins)
+     * @param hasForm tells if a plugin (its id) has a form, whose settings can be saved
+     */
+    public SyncRestService(SynchronizationManager manager, LoginManager loginManager, Function<Library, List<LibraryWarning>> checker, Predicate<String> hasForm) {
         this.manager = manager;
         this.loginManager = loginManager;
         this.checker = checker;
+        this.hasForm = hasForm;
     }
 
     public void registerRoutes(RoutesConfig routes, String root) {
@@ -68,6 +90,56 @@ public class SyncRestService {
         routes.delete(syncLibraryPath, this::stopSync);
         routes.get(syncLibraryPath, this::getSyncStatus);
         routes.get(root + "/checks/{" + LIBRARY_ID_KEY + "}", this::checkLibrary);
+        final String settingsPath = root + "/settings/{" + LIBRARY_ID_KEY + "}/{" + PLUGIN_ID_KEY + "}";
+        routes.get(settingsPath, this::getSettings);
+        routes.put(settingsPath, this::putSettings);
+    }
+
+    /** Checks that the library and the plugin of a request to the settings exist. Answers with an error (and returns false) if they don't. */
+    private boolean checkSettingsTarget(Context ctx) {
+        final String libraryId = ctx.pathParam(LIBRARY_ID_KEY);
+        final String pluginId = ctx.pathParam(PLUGIN_ID_KEY);
+        if (manager.getLibraries().stream().noneMatch(lib -> lib.id().equals(libraryId))) {
+            ctx.status(404).json(Map.of(ERROR_KEY, Message.of("library.notFound", libraryId)));
+            return false;
+        }
+        if (!hasForm.test(pluginId)) {
+            ctx.status(404).json(Map.of(ERROR_KEY, Message.of("plugin.notFound", pluginId)));
+            return false;
+        }
+        return true;
+    }
+
+    private void getSettings(Context ctx) {
+        if (checkSettingsTarget(ctx)) {
+            final JsonNode settings = manager.getPluginSettings(ctx.pathParam(LIBRARY_ID_KEY), ctx.pathParam(PLUGIN_ID_KEY));
+            // A plugin that saved nothing gets an empty object, so its form does not have to test for it
+            ctx.json(settings.isMissingNode() ? MAPPER.createObjectNode() : settings);
+        }
+    }
+
+    private void putSettings(Context ctx) {
+        if (!checkSettingsTarget(ctx)) {
+            return;
+        }
+        final String body = ctx.body();
+        if (body.length() > MAX_SETTINGS_LENGTH) {
+            ctx.status(413).json(Map.of(ERROR_KEY, Message.of("settings.tooLarge")));
+            return;
+        }
+        final JsonNode settings;
+        try {
+            settings = MAPPER.readTree(body);
+        } catch (IOException e) {
+            ctx.status(400).json(Map.of(ERROR_KEY, Message.of("settings.invalid")));
+            return;
+        }
+        if (settings == null || !settings.isObject()) {
+            ctx.status(400).json(Map.of(ERROR_KEY, Message.of("settings.invalid")));
+            return;
+        }
+        manager.setPluginSettings(ctx.pathParam(LIBRARY_ID_KEY), ctx.pathParam(PLUGIN_ID_KEY), settings);
+        ctx.status(204);
     }
 
     private void checkLibrary(Context ctx) {

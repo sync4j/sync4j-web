@@ -10,6 +10,8 @@ class SynchronizationUI {
     // Initialize form and progress components
     syncForm = new SyncForm(this);
     syncProgress = new SyncProgress();
+    // The zone of the card of the library where the plugins display their form
+    pluginForms = new PluginForms(document.getElementById('pluginForms'), uiInfo);
 
     // True once the user is logged in and the application loaded its data
     started = false;
@@ -36,6 +38,7 @@ class SynchronizationUI {
         this.syncForm.clearError();
         this.syncForm.clearWarnings();
         this.syncProgress.clearPluginData();
+        this.pluginForms.clear();
     }
 
     // Initialize the component asynchronously
@@ -71,6 +74,8 @@ class SynchronizationUI {
             this.connectWebSocket();
             this.syncForm.saveState();
             this.syncForm.checkLibrary(libraryId);
+            // Not awaited: a form that is slow or fails does not delay the rest of the page
+            this.pluginForms.show(libraryId);
         }
     }
 
@@ -309,8 +314,10 @@ class SynchronizationUI {
         // What the plugins displayed is about the previous library
         this.syncProgress.clearPluginData();
         this.syncProgress.resetStatusIndicators();
+        // The forms are the ones of the previous library
+        this.pluginForms.clear();
     }
-    
+
     resetStatusIndicators() {
         this.syncProgress.resetStatusIndicators();
     }
@@ -322,9 +329,11 @@ class SynchronizationUI {
 import { SyncForm } from './js/sync-form.js';
 import { SyncProgress } from './js/sync-progress.js';
 import { authenticatedFetch } from './js/http.js';
+import { PluginForms } from './js/plugin-forms.js';
 
-// The title of the page is set by the server (see js/ui.js)
-globalThis.appUi.ui.then(ui => {
+// What the server tells about the page (see js/ui.js): its title and the forms of the plugins (they need the translations)
+const uiInfo = i18n.ready.then(() => globalThis.appUi.ui);
+uiInfo.then(ui => {
     if (ui?.title) {
         document.title = ui.title;
         document.getElementById('appTitle').textContent = ui.title;

@@ -274,6 +274,11 @@ public class SyncServer implements AutoCloseable {
         }
 
         @Override
+        public JsonNode settings(String libraryId) {
+            return manager.getPluginSettings(libraryId, pluginId);
+        }
+
+        @Override
         public void publish(String libraryId, Object data) {
             wsService.broadcast(libraryId, pluginId, data);
         }
@@ -454,6 +459,7 @@ public class SyncServer implements AutoCloseable {
 
     private void registerRoutes(RoutesConfig routes) {
         // The page needs its title and its translations to display the login form
+        // ... and the forms that the plugins add to the card of the library (the modules are public files, like the page)
         routes.get("/api/ui", ctx -> ctx.json(ui(language(ctx))));
         routes.get("/api/i18n", ctx -> {
             final String language = language(ctx);
@@ -467,7 +473,7 @@ public class SyncServer implements AutoCloseable {
             ctx.contentType("application/manifest+json");
         });
         new LoginRestService(loginManager).registerRoutes(routes, "/api/login");
-        new SyncRestService(manager, loginManager, this::check).registerRoutes(routes, "/api/libraries");
+        new SyncRestService(manager, loginManager, this::check, this::hasForm).registerRoutes(routes, "/api/libraries");
         final String wsPath = "/ws/sync/{" + SyncWsService.LIBRARY_ID_PARAM + "}";
         // The connection is refused (HTTP 401) before the WebSocket is opened if the user is not logged in
         routes.wsBeforeUpgrade(wsPath, ctx -> {
@@ -480,6 +486,15 @@ public class SyncServer implements AutoCloseable {
         wsService.start();
     }
 
+    /** The plugins that have a form in the card of the library: their id and the module that fills the form. */
+    private List<Map<String, String>> pluginForms() {
+        return plugins.stream().filter(plugin -> plugin.formModule() != null).map(plugin -> Map.of("plugin", plugin.id(), "module", plugin.formModule())).toList();
+    }
+
+    private boolean hasForm(String pluginId) {
+        return plugins.stream().anyMatch(plugin -> plugin.id().equals(pluginId) && plugin.formModule() != null);
+    }
+
     private String language(io.javalin.http.Context ctx) {
         // The answer depends on the language of the browser
         ctx.header("Vary", "Accept-Language");
@@ -487,8 +502,14 @@ public class SyncServer implements AutoCloseable {
     }
 
     /** What the page needs to display its header and the login form. */
-    private Map<String, String> ui(String language) {
-        return logo == null ? Map.of("title", title(language)) : Map.of("title", title(language), "logo", logo);
+    private Map<String, Object> ui(String language) {
+        final Map<String, Object> ui = new LinkedHashMap<>();
+        ui.put("title", title(language));
+        ui.put("pluginForms", pluginForms());
+        if (logo != null) {
+            ui.put("logo", logo);
+        }
+        return ui;
     }
 
     private Map<String, Object> manifest(String language) {

@@ -31,6 +31,7 @@ It is a reusable component: an application provides a configuration (the *librar
 - [Plugins](#plugins)
   - [Writing a plugin](#writing-a-plugin)
   - [What a plugin displays in the page](#what-a-plugin-displays-in-the-page)
+  - [A form in the card of the library](#a-form-in-the-card-of-the-library)
   - [Activation of the plugins](#activation-of-the-plugins)
   - [Discovery of plugins and providers](#discovery-of-plugins-and-providers)
 - [Translations](#translations)
@@ -324,6 +325,26 @@ public class MyPlugin implements SyncPlugin {
 - `message` is also added to the technical log.
 - The last message that has a `state` is sent again to the clients that connect later (for instance, a user that loads the page again), until the next synchronization of the library starts. It is also saved in the status file (`SyncServer.Builder.statusFile`, `syncStatuses.json` by default), next to the statuses of the libraries, so it survives a restart of the server. A `RUNNING` state that is loaded is changed to `UNKNOWN`, because nobody monitors the plugin anymore.
 
+### A form in the card of the library
+
+A plugin can let the user give it settings, in a zone of the card of the library (the one that has the *Start Synchronization* button). A typical use is a check box such as *Do not ask the photo server to scan this library*. The plugin gives a JavaScript module (`SyncPlugin.formModule()`), a static file that the server serves (for instance from `SyncServer.Builder.staticResources("/my-plugin/www")`, so the URL is `my-plugin/form.js` relative to the page):
+
+```js
+// my-plugin/form.js
+export function mount(container, { library, settings, save }) {
+    container.innerHTML = '<label><input type="checkbox"> ' + i18n.t('myplugin.skip', 'Do not scan this library') + '</label>';
+    const box = container.querySelector('input');
+    box.checked = settings.skip === true;                 // restored
+    box.addEventListener('change', () => save({ skip: box.checked }));   // saved
+    return () => { /* optional: called when another library is selected */ };
+}
+```
+
+- The page calls `mount` each time the user selects a library (and after the page is loaded again). `container` is the empty element of the zone of the plugin, `library` the id of the library, `settings` what the form saved before for this library (`{}` if nothing) and `save(data)` saves an object and returns a promise (it fails if the server refuses it). The module is code of the application: it is not sandboxed, and a module that throws only loses its zone.
+- The settings are saved per plugin and library, in the status file of the server (`syncStatuses.json`), so they survive the restarts. A new synchronization does not forget them.
+- The plugin reads them with `PluginContext.settings(libraryId)`, for instance in `afterSync`: it gets what the user entered (a missing node if nothing was saved).
+- The page gets the list of the forms from `/api/ui`, the settings are read and written with `/api/libraries/settings/{id}/{pluginId}` (see [API](#api)). The texts of the form are translated like the ones of the page: `i18n.t(key, default)` uses the translations of the plugin (see [Translating a plugin](#translating-a-plugin)).
+
 ### Activation of the plugins
 
 - `SyncServer.Builder.plugin(plugin)` always activates a plugin.
@@ -431,10 +452,11 @@ See also `secureCookie` in the configuration: it is about the cookie that carrie
 | GET | `/api/libraries/sync/{id}` | The status of a library |
 | POST | `/api/libraries/sync/{id}` | Starts a synchronization. Body: `{"suffixPath": "optional/sub/folder", "useChecksum": false}` |
 | DELETE | `/api/libraries/sync/{id}` | Cancels a synchronization |
-| GET | `/api/ui` | The title of the page: `{"title": "..."}`. Public, as the page and the login API |
+| GET | `/api/ui` | The title of the page and the forms of the plugins: `{"title": "...", "pluginForms": [{"plugin": "id", "module": "my-plugin/form.js"}]}`. Public, as the page and the login API |
 | GET | `/manifest.webmanifest` | The manifest of the application (see [Installing the page as an application](#installing-the-page-as-an-application)). Public |
 | GET | `/api/i18n` | The language chosen for the user and its translations: `{"language": "fr", "messages": {...}}` (see [Translations](#translations)). Public too |
 | GET | `/api/libraries/checks/{id}` | The problems found by the plugins in a library: `[{"plugin": "id", "message": {"key": "...", "args": [...]}}]` (empty if none, see [Translating a plugin](#translating-a-plugin)) |
+| GET/PUT | `/api/libraries/settings/{id}/{pluginId}` | What the form of a plugin saved for a library (a JSON object, `{}` if nothing was saved), and saves it (body: a JSON object of at most 64 KB, answer 204). 404 if the library or the plugin (that has to have a form) does not exist |
 | WS | `/ws/sync/{libraryId}` | `STATUS`, `PROGRESS` and `PLUGIN` messages |
 | POST/GET/DELETE | `/api/login` | Log in (`{"user", "password"}`), check the login (`{"user"}` or 401), log out. Public |
 
