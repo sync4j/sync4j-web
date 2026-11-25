@@ -26,6 +26,7 @@ import org.slf4j.LoggerFactory;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.MissingNode;
 import com.fathzer.sync4j.FileProvider;
 import com.fathzer.sync4j.Folder;
 import com.fathzer.sync4j.HashAlgorithm;
@@ -45,6 +46,7 @@ public class SynchronizationManager implements AutoCloseable {
     private static final Logger log = LoggerFactory.getLogger(SynchronizationManager.class);
     private static final String LIBRARIES_KEY = "libraries";
     private static final String PLUGINS_KEY = "plugins";
+    private static final String SETTINGS_KEY = "settings";
     private static final ObjectMapper MAPPER;
 
     static {
@@ -103,6 +105,8 @@ public class SynchronizationManager implements AutoCloseable {
     private final Map<String, SyncStatus> syncStatuses = new ConcurrentHashMap<>();
     /** The last message with a state of each plugin, by library id then plugin id (see {@link #setPluginState}). */
     private final Map<String, Map<String, Map<String, Object>>> pluginStates = new ConcurrentHashMap<>();
+    /** What the users entered in the form of a plugin, by library id then plugin id (see {@link #setPluginSettings}). It is kept between the synchronizations. */
+    private final Map<String, Map<String, JsonNode>> pluginSettings = new ConcurrentHashMap<>();
     private final ExecutorService executorService;
     private final ScheduledExecutorService statsScheduler;
     private final AtomicInteger threadCount = new AtomicInteger(0);
@@ -162,6 +166,14 @@ public class SynchronizationManager implements AutoCloseable {
                     states.forEach((pluginId, data) -> setLoadedPluginState(libraryId, pluginId, data));
                 }
             });
+            if (root.has(SETTINGS_KEY)) {
+                final Map<String, Map<String, JsonNode>> savedSettings = MAPPER.convertValue(root.get(SETTINGS_KEY), new TypeReference<Map<String, Map<String, JsonNode>>>() {});
+                savedSettings.forEach((libraryId, settings) -> {
+                    if (isLibrary(libraryId)) {
+                        pluginSettings.put(libraryId, new ConcurrentHashMap<>(settings));
+                    }
+                });
+            }
         } catch (IOException | IllegalArgumentException e) {
             log.error("Failed to load sync statuses", e);
         }
@@ -190,6 +202,7 @@ public class SynchronizationManager implements AutoCloseable {
             final Map<String, Object> root = new LinkedHashMap<>();
             root.put(LIBRARIES_KEY, syncStatuses);
             root.put(PLUGINS_KEY, pluginStates);
+            root.put(SETTINGS_KEY, pluginSettings);
             // The file is written then moved, so a reader (or a crash) never sees a partial file
             final Path temp = statusFile.resolveSibling(statusFile.getFileName() + ".tmp");
             MAPPER.writeValue(temp.toFile(), root);
@@ -228,6 +241,32 @@ public class SynchronizationManager implements AutoCloseable {
      */
     public Map<String, Map<String, Object>> getPluginStates(String libraryId) {
         return pluginStates.getOrDefault(libraryId, Map.of());
+    }
+
+    /**
+     * Records what the users entered in the form of a plugin for a library, and saves it with the statuses.
+     * <br>Contrary to the state of a plugin, it is kept when a new synchronization starts.
+     * @param libraryId the library id
+     * @param pluginId the plugin id
+     * @param settings the settings (null or a null node to forget them)
+     */
+    public void setPluginSettings(String libraryId, String pluginId, JsonNode settings) {
+        if (settings == null || settings.isMissingNode() || settings.isNull()) {
+            pluginSettings.getOrDefault(libraryId, Map.of()).remove(pluginId);
+        } else {
+            pluginSettings.computeIfAbsent(libraryId, k -> new ConcurrentHashMap<>()).put(pluginId, settings);
+        }
+        saveStatuses();
+    }
+
+    /**
+     * Gets what the users entered in the form of a plugin for a library.
+     * @param libraryId the library id
+     * @param pluginId the plugin id
+     * @return the settings, a missing node if there is none (never null)
+     */
+    public JsonNode getPluginSettings(String libraryId, String pluginId) {
+        return pluginSettings.getOrDefault(libraryId, Map.of()).getOrDefault(pluginId, MissingNode.getInstance());
     }
 
     public void setBroadcaster(SyncBroadcaster broadcaster) {

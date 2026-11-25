@@ -66,10 +66,17 @@ class SyncServerTest {
         private volatile IOException beforeSyncFailure;
         private volatile List<Message> warnings = List.of();
         private volatile IOException checkFailure;
+        /** What the plugin finds in its settings at the end of the last synchronization. */
+        private volatile JsonNode settingsAtTheEnd;
 
         @Override
         public String id() {
             return "test";
+        }
+
+        @Override
+        public String formModule() {
+            return "test-form.js";
         }
 
         @Override
@@ -118,6 +125,7 @@ class SyncServerTest {
         @Override
         public void afterSync(SyncRequest request, SyncStatus status) {
             calls.add("after " + request.library().id() + " " + status.status());
+            settingsAtTheEnd = context.settings(request.library().id());
             context.publish(request.library().id(), Map.of("message", "Scan requested", "label", "Scan", "progress", Map.of("done", 1, "total", 2)));
         }
 
@@ -854,6 +862,74 @@ class SyncServerTest {
 
         assertEquals("application icon", send("GET", "/icons/icon-192.png", null, null).body());
         assertEquals(200, send("GET", "/icons/icon-512.png", null, null).statusCode(), "The other files are the default ones");
+    }
+
+    @Test
+    void testThePageKnowsTheFormsOfThePlugins() throws Exception {
+        start(config(true, ""));
+
+        // It is public (the page reads it before the login), and only the plugins that have a form are listed
+        final JsonNode forms = MAPPER.readTree(send("GET", "/api/ui", null, null).body()).get("pluginForms");
+        assertEquals(List.of(Map.of("plugin", "test", "module", "test-form.js")), MAPPER.convertValue(forms, List.class));
+        server.stop();
+
+        server = SyncServer.builder(config(false, "")).statusFile(tmp.resolve("statuses.json")).build();
+        server.start(0);
+        assertEquals(0, MAPPER.readTree(send("GET", "/api/ui", null, null).body()).get("pluginForms").size());
+    }
+
+    @Test
+    void testTheSettingsOfAPluginFormAreSavedPerLibrary() throws Exception {
+        start(config(true, ""));
+        final String settings = "/api/libraries/settings/photos/test";
+
+        // The settings are private
+        assertEquals(401, send("GET", settings, null, null).statusCode());
+        assertEquals(401, send("PUT", settings, "{}", null).statusCode());
+        final String cookie = login();
+
+        // Nothing saved yet: an empty object
+        assertEquals("{}", send("GET", settings, null, cookie).body());
+        assertEquals(204, send("PUT", settings, "{\"note\":\"hello\",\"nested\":{\"a\":[1,2]}}", cookie).statusCode());
+        assertEquals(MAPPER.readTree("{\"note\":\"hello\",\"nested\":{\"a\":[1,2]}}"), MAPPER.readTree(send("GET", settings, null, cookie).body()));
+        // The plugin reads them (here at the end of a synchronization)
+        assertEquals(202, send("POST", "/api/libraries/sync/photos", "{}", cookie).statusCode());
+        awaitStatusEnd(cookie);
+        final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (plugin.settingsAtTheEnd == null && System.nanoTime() < end) {
+            Thread.sleep(20);
+        }
+        assertEquals("hello", plugin.settingsAtTheEnd.get("note").asText());
+        // ... and a synchronization does not forget them
+        assertEquals("hello", MAPPER.readTree(send("GET", settings, null, cookie).body()).get("note").asText());
+    }
+
+    @Test
+    void testTheSettingsOfAPluginFormAreKeptWhenTheServerRestarts() throws Exception {
+        start(config(true, ""));
+        assertEquals(204, send("PUT", "/api/libraries/settings/photos/test", "{\"note\":\"kept\"}", login()).statusCode());
+        server.stop();
+
+        start(config(true, ""));
+        assertEquals("kept", MAPPER.readTree(send("GET", "/api/libraries/settings/photos/test", null, login()).body()).get("note").asText());
+        // The plugin has them from the start (for instance for a synchronization that ends after the restart)
+        assertEquals("kept", plugin.context.settings("photos").get("note").asText());
+    }
+
+    @Test
+    void testInvalidSettingsOfAPluginForm() throws Exception {
+        start(config(true, ""));
+        final String cookie = login();
+
+        assertEquals(404, send("GET", "/api/libraries/settings/missing/test", null, cookie).statusCode(), "Unknown library");
+        assertEquals(404, send("PUT", "/api/libraries/settings/missing/test", "{}", cookie).statusCode(), "Unknown library");
+        assertEquals(404, send("GET", "/api/libraries/settings/photos/unknown", null, cookie).statusCode(), "Unknown plugin");
+        assertEquals(404, send("PUT", "/api/libraries/settings/photos/unknown", "{}", cookie).statusCode(), "Unknown plugin");
+        assertEquals(400, send("PUT", "/api/libraries/settings/photos/test", "not json", cookie).statusCode());
+        assertEquals(400, send("PUT", "/api/libraries/settings/photos/test", "[1,2]", cookie).statusCode(), "Settings are an object");
+        assertEquals(413, send("PUT", "/api/libraries/settings/photos/test", "{\"note\":\"" + "x".repeat(70_000) + "\"}", cookie).statusCode());
+        // None of them was saved
+        assertEquals("{}", send("GET", "/api/libraries/settings/photos/test", null, cookie).body());
     }
 
     @Test

@@ -319,6 +319,15 @@ header h1 {
     box-shadow: none;
 }
 
+/* The forms of the plugins, in the card of the library */
+.plugin-forms:empty {
+    display: none;
+}
+
+.plugin-form {
+    margin-bottom: 20px;
+}
+
 .progress-section {
     margin-top: 30px;
     border-left: 4px solid var(--label);

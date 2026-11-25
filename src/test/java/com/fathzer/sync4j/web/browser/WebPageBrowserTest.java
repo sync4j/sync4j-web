@@ -139,7 +139,13 @@ class WebPageBrowserTest {
             public List<Message> check(Library library) {
                 return libraryWarnings.get();
             }
-        }).statusFile(tmp.resolve("statuses.json")).title("Test dashboard").build();
+
+            @Override
+            public String formModule() {
+                // A zone in the card of the library (see test-forms/plugin-form.js)
+                return "plugin-form.js";
+            }
+        }).statusFile(tmp.resolve("statuses.json")).staticResources("/test-forms").title("Test dashboard").build();
     }
 
     @AfterEach
@@ -216,6 +222,35 @@ class WebPageBrowserTest {
         browser.settle();
 
         assertTrue(browser.isTrue("document.querySelector('#login-form .app-logo').hidden"));
+    }
+
+    @Test
+    void testAPluginFormSavesAndRestoresWhatTheUserEntered() {
+        open();
+        loginAndWaitForTheLibraries();
+        selectTheLibrary();
+        // The plugin fills a zone of the card of the library, and gets what it saved before (nothing yet)
+        browser.waitFor("document.getElementById('pluginNote') !== null", "the form of the plugin");
+        assertEquals("", browser.text("document.getElementById('pluginNote').value"));
+        assertTrue(browser.isTrue("document.getElementById('pluginNote').closest('.sync-form') !== null"), "The form should be in the card of the library");
+        assertTrue(browser.isTrue("document.querySelector('.plugin-form').dataset.plugin === 'checker'"));
+
+        browser.evaluate("(() => { const input = document.getElementById('pluginNote'); input.value = 'hello'; input.dispatchEvent(new Event('input')); })()");
+        browser.waitFor("document.getElementById('pluginSaved').textContent === 'saved'", "the end of the save");
+
+        // Another library has its own settings, and the zone of the previous one is cleaned up
+        selectLibrary("other");
+        browser.waitFor("document.getElementById('pluginNote') !== null", "the form for the other library");
+        assertEquals("", browser.text("document.getElementById('pluginNote').value"));
+        assertEquals(1, MAPPER.convertValue(browser.evaluate("globalThis.pluginFormCleanups"), Integer.class));
+
+        // ... and the settings of the first one are restored when it is selected again, and after the page is loaded again
+        selectTheLibrary();
+        browser.waitFor("document.getElementById('pluginNote')?.value === 'hello'", "the restored settings");
+        browser.navigate(base + "/");
+        browser.waitFor("document.getElementById('librarySelect').options.length > 1", "the libraries");
+        selectTheLibrary();
+        browser.waitFor("document.getElementById('pluginNote')?.value === 'hello'", "the restored settings after the page was loaded again");
     }
 
     @Test
