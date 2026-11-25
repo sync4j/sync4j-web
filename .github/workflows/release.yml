@@ -1,0 +1,29 @@
+name: Release assets
+# Builds the application that can be run alone, and attaches it to the GitHub release (it is not published to Maven Central).
+# The dependencies of the project have to be on Maven Central.
+on:
+  release:
+    types: [published]
+jobs:
+  standalone:
+    name: Standalone jar
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write  # Needed to add a file to the release
+    steps:
+      # The sources of the tag of the release
+      - uses: actions/checkout@v7
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: 21
+          distribution: 'zulu'
+          cache: maven
+      - name: Build and test
+        run: mvn -B -Pstandalone package
+      - name: Attach the jar to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" target/*-standalone.jar --clobber

@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.fathzer.sync4j.config.Library;
+import com.fathzer.sync4j.web.security.Authenticator;
 import com.fathzer.sync4j.web.sync.SyncListener;
 
 /**
@@ -51,6 +52,28 @@ public interface SyncPlugin extends SyncListener, AutoCloseable {
      */
     default Map<String, String> translations(String language) {
         return Map.of();
+    }
+
+    /**
+     * Gets the authenticator that checks the credentials of the users, if this plugin provides one (for instance, a plugin that makes the users of a service the users of the page).
+     * <br>It is called once, before {@link #init(PluginContext)}, when the server is built. It is used only if the builder of the server has no authenticator
+     * (see {@link com.fathzer.sync4j.web.SyncServer.Builder#authenticator(Authenticator)}). It is an error if several plugins provide one.
+     * @return an authenticator, null if the plugin does not provide one (as by default)
+     */
+    default Authenticator authenticator() {
+        return null;
+    }
+
+    /**
+     * Gets a folder of the resources of the plugin that contains static files that replace the files of the default web page (its icons, for instance, see
+     * {@link com.fathzer.sync4j.web.SyncServer.Builder#staticResources(String)}).
+     * <br>It is called once, when the server is built. The files of the application and of the administrator (see {@link com.fathzer.sync4j.web.SyncServer.Builder})
+     * replace the ones of the plugins, and the plugins are searched in the order they are registered.
+     * <br>The folder is searched with the class loader of the plugin: it can be in the jar of a plugin loaded from a plugins directory.
+     * @return a folder of the resources of the plugin (for instance <code>/my-plugin/www</code>), null if the plugin has no file (as by default)
+     */
+    default String staticResources() {
+        return null;
     }
 
     /**
