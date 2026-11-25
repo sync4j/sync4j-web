@@ -20,6 +20,8 @@ It is a reusable component: an application provides a configuration (the *librar
 
 - [Requirements](#requirements)
 - [Usage](#usage)
+  - [Running the application](#running-the-application)
+  - [Using sync4j-web as a library](#using-sync4j-web-as-a-library)
   - [Configuration](#configuration)
   - [Providers](#providers)
   - [Synchronizations](#synchronizations)
@@ -49,7 +51,108 @@ It is a reusable component: an application provides a configuration (the *librar
 
 ## Usage
 
-Add the dependency to your project (it brings sync4j, [sync4j-config](https://github.com/sync4j/sync4j-config), Javalin and the JWT libraries):
+sync4j-web can be used in two ways:
+
+- [run the application](#running-the-application) it contains, without writing any code: a configuration file is enough, plugins and providers add what is needed,
+- [use it as a library](#using-sync4j-web-as-a-library) in an application that builds the server itself.
+
+**The jar of sync4j-web published on Maven Central does not contain its dependencies**: it can't be run alone. To run the application, use the standalone jar or gather the jars, as explained below.
+
+### Running the application
+
+`com.fathzer.sync4j.web.Main` reads the configuration, discovers the plugins and the providers (see [Discovery of plugins and providers](#discovery-of-plugins-and-providers)) and starts the server.
+
+**1. Get the application**, in one of these two ways.
+
+**The standalone jar** (`sync4j-web-<version>-standalone.jar`) is attached to the [GitHub releases](https://github.com/sync4j/sync4j-web/releases), from version 0.0.2. It contains sync4j-web, its dependencies and a logger (slf4j-simple). Its only providers are `local` and `memory`. To build it from the sources: `mvn -Pstandalone package`.
+
+**Or gather the jar files**, which is convenient to add providers and plugins that are published as Maven artifacts. With Maven, create a directory with this `pom.xml`:
+
+```xml
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>example</groupId>
+  <artifactId>my-sync-app</artifactId>
+  <version>1</version>
+  <packaging>pom</packaging>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.fathzer</groupId>
+      <artifactId>sync4j-web</artifactId>
+      <version>0.0.2</version>
+    </dependency>
+    <!-- sync4j-web does not choose where the logs go: without an SLF4J provider, nothing is logged -->
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-simple</artifactId>
+      <version>2.0.20</version>
+    </dependency>
+    <!-- Add here the providers and the plugins you need -->
+  </dependencies>
+</project>
+```
+
+Then copy the jar files in the `lib` directory:
+
+```bash
+mvn dependency:copy-dependencies -DoutputDirectory=lib
+```
+
+**2. Write the configuration**, in a `config.json` file. This one is enough to synchronize a folder to another one (see [Configuration](#configuration) for the rest):
+
+```json
+{
+  "synchronization": {
+    "libraries": [
+      {
+        "id": "photos",
+        "source": { "provider": "local", "path": "/path/to/source" },
+        "destination": { "provider": "local", "path": "/path/to/destination" }
+      }
+    ]
+  }
+}
+```
+
+**3. Start the server**, then open <http://localhost:8080>. With the standalone jar:
+
+```bash
+java -jar sync4j-web-0.0.2-standalone.jar
+```
+
+With the jar files of the `lib` directory:
+
+```bash
+java -cp "lib/*" com.fathzer.sync4j.web.Main
+```
+
+There are two ways to add providers or plugins to the standalone jar.
+
+**With the plugins directory**, if each one is a single jar:
+
+```bash
+java -DpluginsDirectory=plugins -jar sync4j-web-0.0.2-standalone.jar
+```
+
+Each jar of this directory is loaded on its own: it can use the classes of the application (the ones of the standalone jar: sync4j, sync4j-config, Javalin, Jackson, the SLF4J API, ...), **not the ones of the other jars of the directory**. So it only has to contain the dependencies that the application does not have. A dependency that is only in another jar of the directory is not found, and the server does not start (`NoClassDefFoundError`) or ignores the plugin. When the application and a jar both have a class, the one of the application is used.
+
+**With the classpath** otherwise: put the jar files, with their dependencies, in a directory (`plugins` here) and add it to the classpath (`java -jar` ignores the `-cp` option, so the main class has to be given; on Windows, replace `:` with `;`):
+
+```bash
+java -cp "sync4j-web-0.0.2-standalone.jar:plugins/*" com.fathzer.sync4j.web.Main
+```
+
+**This configuration has no `secret`, so there is no login: anybody who can reach the server can start the synchronizations.** See [Authentication and the secret](#authentication-and-the-secret) to protect it. A secret needs a plugin that provides the authenticator of the users.
+
+- The settings are system properties, they go **before** `-jar` or the main class: `configPath` (the configuration file, `config.json` by default), `staticFiles` (a directory whose files replace the ones of the page), `pluginsDirectory` (a directory whose jar files are searched for plugins and providers, in addition to the classpath: each of these jars has to contain the dependencies that the application does not have) and `server.port` (8080 by default). For instance: `java -Dserver.port=9000 -cp "lib/*" com.fathzer.sync4j.web.Main`.
+- A plugin is activated by its section in the `plugins` of the configuration. It can provide the authenticator of the users (`SyncPlugin.authenticator()`, it is an error if two plugins provide one), the title of the page (the `app.title` key of its translations, see [Who translates what](#who-translates-what)) and the files of the page that it replaces, for instance its icons (`SyncPlugin.staticResources()`). The plugins are searched in the order they are discovered, the first file wins.
+- The statuses of the synchronizations are saved in `syncStatuses.json`, in the working directory.
+- The `--generate-secret` argument (after the jar or the main class) prints a secret for the configuration instead of starting the server.
+
+### Using sync4j-web as a library
+
+Add the dependency to your project (it brings sync4j, [sync4j-config](https://github.com/sync4j/sync4j-config), Javalin and the JWT libraries, but no SLF4J provider):
 
 ```xml
 <dependency>
@@ -74,7 +177,9 @@ try (SyncServer server = SyncServer.builder(config)
 
 ### Configuration
 
-The `synchronization` part of the configuration is read by sync4j-config: please see its documentation for the format of the libraries and the providers.
+Only `synchronization` is required (see the example of [Running the application](#running-the-application)). It is read by sync4j-config: please see its documentation for the format of the libraries and the providers.
+
+Here is a more complete example. It needs the pCloud provider (see [Providers](#providers)), a plugin whose id is `myplugin`, and an authenticator because it has a `secret`:
 
 ```json
 {
@@ -103,7 +208,7 @@ The `synchronization` part of the configuration is read by sync4j-config: please
 - `filters`: the rules that tell which entries are synchronized: `- pattern` excludes the entries that match the glob pattern, `+ pattern` includes them. The first rule that matches an entry decides and an entry that no rule matches is synchronized, so an exception goes before the general rule (`["+ /important/**.db", "- *.db*"]` excludes the `.db` files except the ones of `/important`). A pattern that starts with `/` is anchored to the root of the library, any other one can match at any level (`*.tmp` matches the `.tmp` files of all the folders). The rules of `synchronization` apply to all the libraries, the optional ones of a library are tried **before** them, so a library can override a global rule. See `FilterRules` in sync4j for the details (`**`, folders, limits). An invalid rule is an error, and so is the old `excludePatterns`.
 - `id`: only alphanumeric characters, `-` and `_`. `label` is optional (the id by default).
 - `${VARIABLE}` is replaced by the value of the environment variable in `secret` and `path` and in the configuration of the providers (it is an error if the variable is not defined).
-- The configuration of a plugin is the value of its id in `plugins`. The root of the file can only have `secret`, `synchronization` and `plugins`: any other property (for instance a plugin section that is not in `plugins`, or a typo) is an error.
+- The configuration of a plugin is the value of its id in `plugins`. The root of the file can only have `secret`, `secureCookie`, `synchronization` and `plugins`: any other property (for instance a plugin section that is not in `plugins`, or a typo) is an error.
 
 ### Providers
 
@@ -186,6 +291,16 @@ public class MyPlugin implements SyncPlugin {
         // The translations of the texts of the plugin (see "Translating a plugin")
         return Translations.load(getClass().getClassLoader(), "myplugin/messages", language);
     }
+
+    public Authenticator authenticator() {
+        // Optional: the authenticator of the users of the page, if the plugin makes them the users of a service (see "Running the application")
+        return null;
+    }
+
+    public String staticResources() {
+        // Optional: a folder of the classpath with files that replace the ones of the page, for instance its icons (see "The web page")
+        return null;
+    }
 }
 ```
 
@@ -210,7 +325,7 @@ public class MyPlugin implements SyncPlugin {
 The `SyncPluginFactory` implementations (and the `FileProviderFactory` ones, see sync4j-config) are discovered with [plugin-loader](https://github.com/fathzer/plugin-loader):
 
 - on the classpath of the application,
-- and in the jar files of a directory, if one is given (`SyncServer.Builder.pluginsDirectory(dir)` and `ProviderRegistry.withDefaults(dir)`). It allows to add a plugin or a provider to an application without rebuilding it.
+- and in the jar files of a directory, if one is given (`SyncServer.Builder.pluginsDirectory(dir)` and `ProviderRegistry.withDefaults(dir)`). It allows to add a plugin or a provider to an application without rebuilding it. Each jar is loaded on its own: it can use the classes of the application, and has to contain its other dependencies.
 
 As for `java.util.ServiceLoader`, an implementation is declared in the `META-INF/services/<full name of the interface>` file of its jar (one class name per line) and needs a public constructor without argument.
 
@@ -292,7 +407,7 @@ The **secret** is the key that signs the tickets (and checks their signature). O
 
 To generate a secret:
 
-- With the jar of this library, that only needs Java: `java -jar sync4j-web-0.0.2.jar`. It prints `Secret: ` followed by the secret (copy the text that follows `Secret: `).
+- With the jar of this library, that only needs Java: `java -jar sync4j-web-0.0.2.jar` (with the standalone jar, add `--generate-secret`). It prints `Secret: ` followed by the secret (copy the text that follows `Secret: `).
 - With the code: `JwtLoginManager.buildSecret()` (or `SecretGenerator.generate()`). An application can also provide its own command line for that.
 - With another tool: `openssl rand -base64 64 | tr -d '\n'` (`tr` removes the line break that openssl adds in the middle of the text).
 
@@ -322,6 +437,7 @@ When a request fails, the answer is `{"error": ...}`, where the error is a `Mess
 
 - The tests of the web page need a browser, see below: they are skipped if it is not available.
 - The page has to be served at the root of an address, not in a sub-path (see [Deployment behind a reverse proxy](#deployment-behind-a-reverse-proxy)).
+- Only one plugin can provide the authenticator of the users. When [running the application](#running-the-application) of sync4j-web, two activated plugins that both provide one can't be used together (for instance, to update two services that both have their own users after a synchronization): the server does not start, and the configuration has no way to choose one of them. An application that builds the server itself is not concerned: the authenticator given to the builder is used.
 
 ## Running the tests
 
