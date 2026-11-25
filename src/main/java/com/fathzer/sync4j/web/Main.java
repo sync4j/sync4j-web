@@ -24,6 +24,7 @@ import com.fathzer.sync4j.web.security.JwtLoginManager;
  * <li><code>configPath</code>: the configuration file (<code>config.json</code> by default)</li>
  * <li><code>staticFiles</code>: a directory with files that replace the files of the web page</li>
  * <li><code>pluginsDirectory</code>: a directory whose jar files and sub folders are searched for plugins and providers, in addition to the classpath</li>
+ * <li><code>logo</code>: the path of the logo of the page, among its files (see {@link SyncServer.Builder#logo(String)})</li>
  * <li><code>server.port</code>: the port of the server (8080 by default)</li>
  * </ul>
  * <p>

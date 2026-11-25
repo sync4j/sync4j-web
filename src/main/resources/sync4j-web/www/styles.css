@@ -95,6 +95,26 @@ header {
     margin-bottom: 30px;
 }
 
+/* The logo of the application (see js/ui.js): it is displayed only if the application has one */
+.app-logo {
+    display: block;
+    flex: 0 0 auto;
+    height: 3rem;
+    width: auto;
+    max-width: 30vw;
+    object-fit: contain;
+}
+
+.app-logo[hidden] {
+    display: none;
+}
+
+.login-logo {
+    height: 4.5rem;
+    max-width: 60%;
+    margin: 0 auto 12px;
+}
+
 header h1 {
     flex: 1 1 auto;
     min-width: 0;
