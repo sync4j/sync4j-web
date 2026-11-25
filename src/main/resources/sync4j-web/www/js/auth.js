@@ -176,6 +176,7 @@ class AuthManager {
 
         // HTML du formulaire
         loginContainer.innerHTML = `
+            <img class="app-logo login-logo" alt="" hidden>
             <h2 style="text-align: center; margin-bottom: 20px;">${i18n.t('login.title', 'Login')}</h2>
             <form id="auth-form">
                 <div class="form-group">
@@ -205,6 +206,7 @@ class AuthManager {
 
         // Ajout du formulaire au début du body
         document.body.insertBefore(loginContainer, document.body.firstChild);
+        globalThis.appUi?.applyLogo(loginContainer);
     }
 
     setupPasswordToggle() {

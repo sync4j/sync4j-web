@@ -323,13 +323,13 @@ import { SyncForm } from './js/sync-form.js';
 import { SyncProgress } from './js/sync-progress.js';
 import { authenticatedFetch } from './js/http.js';
 
-// The title of the page is set by the server (it does not need the user to be logged in: the login form is displayed with it)
-i18n.ready.then(() => fetch('/api/ui')).then(response => response.ok ? response.json() : null).then(ui => {
+// The title of the page is set by the server (see js/ui.js)
+globalThis.appUi.ui.then(ui => {
     if (ui?.title) {
         document.title = ui.title;
         document.getElementById('appTitle').textContent = ui.title;
     }
-}).catch(error => console.error('Failed to load the title of the page:', error));
+});
 
 // The texts of the page are in the language of the user before the components are created
 await i18n.ready;

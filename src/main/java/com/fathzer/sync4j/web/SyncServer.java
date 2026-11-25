@@ -1,6 +1,10 @@
 package com.fathzer.sync4j.web;
 
 import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
@@ -67,6 +71,9 @@ import io.javalin.json.JavalinJackson;
 public class SyncServer implements AutoCloseable {
     /** The default port. */
     public static final int DEFAULT_PORT = 8080;
+    private static final Duration LOGO_TIMEOUT = Duration.ofSeconds(5);
+    /** The system property that contains the path of the logo of the page, used if {@link Builder#logo(String)} is not. */
+    public static final String LOGO_PROPERTY = "logo";
     /** The default title of the web page. */
     public static final String DEFAULT_TITLE = "Synchronization Dashboard";
 
@@ -86,6 +93,7 @@ public class SyncServer implements AutoCloseable {
         private Path staticFiles;
         private String staticResources;
         private String title;
+        private String logo;
         private Function<String, Map<String, String>> translations = language -> Map.of();
         private final List<SyncPlugin> plugins = new ArrayList<>();
 
@@ -201,6 +209,18 @@ public class SyncServer implements AutoCloseable {
         }
 
         /**
+         * Sets the logo of the application, that the page displays at the left of the title and above the login form.
+         * <br>It is the path of a file of the page: any of the files of {@link #staticFiles(Path)}, {@link #staticResources(String)}, the plugins, or the default page,
+         * for instance <code>icons/icon-192.png</code>, the icon of the installed application. An application can also use an URL.
+         * @param logo the path of the logo (null or blank if the application does not set it: the {@value SyncServer#LOGO_PROPERTY} system property is then used)
+         * @return this
+         */
+        public Builder logo(String logo) {
+            this.logo = logo;
+            return this;
+        }
+
+        /**
          * Sets the translations of the application (they complete the ones of the page and of the plugins, and replace them if they have the same keys).
          * <br>The page is displayed in the language of the user if it has translations for it (see {@link com.fathzer.sync4j.web.i18n.Translations}), in English otherwise.
          * The key <code>app.title</code> is the title of the page when {@link #title(String)} is not used.
@@ -261,6 +281,7 @@ public class SyncServer implements AutoCloseable {
 
     private final SyncWebConfig config;
     private final String title;
+    private final String logo;
     private final I18n i18n;
     private final Javalin app;
     private final LoginManager loginManager;
@@ -281,6 +302,7 @@ public class SyncServer implements AutoCloseable {
     private SyncServer(Builder builder) throws IOException {
         this.config = builder.config;
         this.title = builder.title;
+        this.logo = logo(builder.logo);
         this.i18n = new I18n(() -> {
             final List<Function<String, Map<String, String>>> sources = new ArrayList<>(plugins.stream().<Function<String, Map<String, String>>>map(plugin -> plugin::translations).toList());
             sources.add(builder.translations);
@@ -370,6 +392,12 @@ public class SyncServer implements AutoCloseable {
         return result;
     }
 
+    /** The logo is the one of the builder or, if it has none, the one of the system property. */
+    private static String logo(String builderLogo) {
+        final String path = builderLogo == null || builderLogo.isBlank() ? System.getProperty(LOGO_PROPERTY) : builderLogo;
+        return path == null || path.isBlank() ? null : path;
+    }
+
     private static void closeQuietly(List<SyncPlugin> plugins) {
         for (SyncPlugin plugin : plugins) {
             try {
@@ -426,7 +454,7 @@ public class SyncServer implements AutoCloseable {
 
     private void registerRoutes(RoutesConfig routes) {
         // The page needs its title and its translations to display the login form
-        routes.get("/api/ui", ctx -> ctx.json(Map.of("title", title(language(ctx)))));
+        routes.get("/api/ui", ctx -> ctx.json(ui(language(ctx))));
         routes.get("/api/i18n", ctx -> {
             final String language = language(ctx);
             ctx.json(Map.of("language", language, "messages", i18n.messages(language)));
@@ -456,6 +484,11 @@ public class SyncServer implements AutoCloseable {
         // The answer depends on the language of the browser
         ctx.header("Vary", "Accept-Language");
         return i18n.language(ctx.queryParam("lang"), ctx.header("Accept-Language"));
+    }
+
+    /** What the page needs to display its header and the login form. */
+    private Map<String, String> ui(String language) {
+        return logo == null ? Map.of("title", title(language)) : Map.of("title", title(language), "logo", logo);
     }
 
     private Map<String, Object> manifest(String language) {
@@ -554,6 +587,35 @@ public class SyncServer implements AutoCloseable {
         }
         if (config.secret() == null || config.secret().isBlank()) {
             log.warn("No secret found in config, security is disabled. Don't do that in production. Use JwtLoginManager.buildSecret() to generate a secret.");
+        }
+        if (!isLogoAvailable()) {
+            log.warn("The logo can't be found: {}. The page is displayed without logo.", logo);
+        } else if (logo != null) {
+            log.info("Logo of the page: {}", logo);
+        }
+    }
+
+    /**
+     * Asks the started server for the logo, so it is searched exactly as when the page asks for it.
+     * @return false if there is a logo that the server does not have (true if there is no logo, or if it is an URL of another server)
+     */
+    boolean isLogoAvailable() {
+        if (logo == null) {
+            return true;
+        }
+        try {
+            final URI uri = URI.create("http://localhost:" + app.port() + "/").resolve(logo);
+            if (!"localhost".equals(uri.getHost()) || uri.getPort() != app.port()) {
+                return true;
+            }
+            final HttpRequest request = HttpRequest.newBuilder(uri).timeout(LOGO_TIMEOUT).build();
+            return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.discarding()).statusCode() == 200;
+        } catch (IllegalArgumentException | IOException e) {
+            log.debug("Error while searching the logo {}", logo, e);
+            return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return true;
         }
     }
 

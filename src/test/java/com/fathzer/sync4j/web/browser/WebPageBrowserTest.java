@@ -95,7 +95,11 @@ class WebPageBrowserTest {
     }
 
     private SyncServer newServer(SyncWebConfig config) throws IOException {
-        return SyncServer.builder(config).authenticator((user, password) -> {
+        return newServer(config, null);
+    }
+
+    private SyncServer newServer(SyncWebConfig config, String logo) throws IOException {
+        return SyncServer.builder(config).logo(logo).authenticator((user, password) -> {
             if ("alice".equals(user) && "secret".equals(password)) {
                 return user;
             }
@@ -168,6 +172,50 @@ class WebPageBrowserTest {
 
     private void selectLibrary(String id) {
         browser.evaluate("(() => { const s = document.getElementById('librarySelect'); s.value = '" + id + "'; s.dispatchEvent(new Event('change')); })()");
+    }
+
+    private static final String LOGO_VISIBLE = "(() => { const e = document.querySelector('%s .app-logo'); return !!e && !e.hidden && e.naturalWidth > 0 && getComputedStyle(e).display !== 'none'; })()";
+
+    private void restartWithLogo(String logo) throws IOException {
+        server.stop();
+        server = newServer(serverConfig, logo);
+        server.start(0);
+        base = "http://localhost:" + server.port();
+        browser.reset(base);
+    }
+
+    @Test
+    void testNoLogoWhenTheApplicationHasNone() {
+        open();
+        browser.settle();
+
+        assertTrue(browser.isTrue("document.querySelector('#login-form .app-logo').hidden"));
+        assertTrue(browser.isTrue("document.querySelector('header .app-logo').hidden"));
+    }
+
+    @Test
+    void testTheLogoIsDisplayedAtTheLoginAndInThePage() throws IOException {
+        // Any file of the page can be the logo, here the icon that the installed application already uses
+        restartWithLogo("icons/icon-192.png");
+
+        open();
+        browser.waitFor(String.format(LOGO_VISIBLE, "#login-form"), "the logo of the login form");
+        loginAndWaitForTheLibraries();
+        browser.waitFor(String.format(LOGO_VISIBLE, "header"), "the logo of the page");
+        // It is beside the title, not above it
+        assertTrue(browser.isTrue("(() => { const l = document.querySelector('header .app-logo').getBoundingClientRect(); const t = document.getElementById('appTitle').getBoundingClientRect();"
+                + " return l.right <= t.left + 1 && l.top < t.bottom && l.bottom > t.top; })()"));
+        assertEquals("icons/icon-192.png", browser.text("document.querySelector('header .app-logo').getAttribute('src')"));
+    }
+
+    @Test
+    void testALogoThatDoesNotExistIsNotDisplayed() throws IOException {
+        restartWithLogo("missing.png");
+
+        open();
+        browser.settle();
+
+        assertTrue(browser.isTrue("document.querySelector('#login-form .app-logo').hidden"));
     }
 
     @Test

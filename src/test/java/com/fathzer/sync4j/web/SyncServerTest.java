@@ -12,6 +12,7 @@ import java.net.http.WebSocket;
 import java.net.http.WebSocketHandshakeException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
@@ -265,6 +266,59 @@ class SyncServerTest {
         assertEquals("My photos", MAPPER.readTree(send("GET", "/api/ui", null, null).body()).get("title").asText());
         // ... but nothing else does
         assertEquals(401, send("GET", "/api/libraries", null, null).statusCode());
+    }
+
+    @Test
+    void testLogoOfThePage() throws Exception {
+        // No logo by default
+        start(config(false, ""));
+        assertNull(MAPPER.readTree(send("GET", "/api/ui", null, null).body()).get("logo"));
+        server.stop();
+
+        server = SyncServer.builder(config(false, "")).logo("icons/icon-192.png").statusFile(tmp.resolve("statuses.json")).build();
+        server.start(0);
+        assertEquals("icons/icon-192.png", MAPPER.readTree(send("GET", "/api/ui", null, null).body()).get("logo").asText());
+    }
+
+    @Test
+    void testTheLogoCanBeGivenByASystemProperty() throws Exception {
+        final String previous = System.getProperty(SyncServer.LOGO_PROPERTY);
+        System.setProperty(SyncServer.LOGO_PROPERTY, "icons/icon-192.png");
+        try {
+            server = SyncServer.builder(config(false, "")).statusFile(tmp.resolve("statuses.json")).build();
+            server.start(0);
+            assertEquals("icons/icon-192.png", MAPPER.readTree(send("GET", "/api/ui", null, null).body()).get("logo").asText());
+            server.stop();
+
+            // The one of the application is used first
+            server = SyncServer.builder(config(false, "")).logo("icons/icon-512.png").statusFile(tmp.resolve("statuses.json")).build();
+            server.start(0);
+            assertEquals("icons/icon-512.png", MAPPER.readTree(send("GET", "/api/ui", null, null).body()).get("logo").asText());
+        } finally {
+            if (previous == null) {
+                System.clearProperty(SyncServer.LOGO_PROPERTY);
+            } else {
+                System.setProperty(SyncServer.LOGO_PROPERTY, previous);
+            }
+        }
+    }
+
+    @Test
+    void testALogoThatTheServerDoesNotHaveIsDetected() throws Exception {
+        final Map<String, Boolean> logos = new LinkedHashMap<>();
+        logos.put(null, true);
+        logos.put("icons/icon-192.png", true);
+        logos.put("/icons/icon-192.png", true);
+        // Not a file of this server: it is not checked
+        logos.put("https://example.com/logo.png", true);
+        logos.put("icons/missing.png", false);
+        logos.put("not a path", false);
+        for (Map.Entry<String, Boolean> logo : logos.entrySet()) {
+            server = SyncServer.builder(config(false, "")).logo(logo.getKey()).statusFile(tmp.resolve("statuses.json")).build();
+            server.start(0);
+            assertEquals(logo.getValue(), server.isLogoAvailable(), "logo " + logo.getKey());
+            server.stop();
+        }
     }
 
     @Test
