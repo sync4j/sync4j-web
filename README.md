@@ -403,7 +403,7 @@ The **secret** is the key that signs the tickets (and checks their signature). O
 - **It must stay private.** Do not commit it, put it in an environment variable instead (`"secret": "${JWT_SECRET}"`). Whoever knows it can build a ticket for any user.
 - **It is not a password.** Nobody types it, and it can't be a word you chose: it has to be random, written in base64, and encode at least 32 bytes (a generated one has 64). The server refuses to start with a secret that does not fit.
 - **Changing it logs everybody out**, because the existing tickets are no more valid. As the server stores no session, it is also the only way to cancel the tickets that were already issued (logging out only removes the cookie of the browser).
-- **Without a secret, there is no login at all**: everybody is considered as logged in and can start synchronizations (a warning is logged at startup).
+- **Without a secret (missing or empty), there is no login at all**: everybody is considered as logged in and can start synchronizations (a warning is logged at startup).
 
 To generate a secret:
 
