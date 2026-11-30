@@ -40,6 +40,7 @@ import com.fathzer.sync4j.web.sync.SynchronizationManager;
 import com.fathzer.sync4j.web.ws.SyncWsService;
 
 import io.javalin.Javalin;
+import io.javalin.config.JavalinConfig;
 import io.javalin.config.RoutesConfig;
 import io.javalin.http.UnauthorizedResponse;
 import io.javalin.http.staticfiles.Location;
@@ -93,7 +94,8 @@ public class SyncServer implements AutoCloseable {
         }
 
         /**
-         * Sets the authenticator that checks the credentials of the users. It is required if the configuration has a secret.
+         * Sets the authenticator that checks the credentials of the users. It is required if the configuration has a secret, unless a plugin provides one
+         * (see {@link SyncPlugin#authenticator()}). This one is used first.
          * @param authenticator the authenticator
          * @return this
          */
@@ -297,17 +299,20 @@ public class SyncServer implements AutoCloseable {
                 }
             }
         }
+        // The plugins are created first: one of them can provide the authenticator. They are initialized when the application is created.
+        final List<SyncPlugin> created = createPlugins(builder);
         try {
-            this.loginManager = new JwtLoginManager(builder.authenticator, config.secret(), builder.secureCookie == null ? config.secureCookie() : builder.secureCookie);
-        } catch (NullPointerException e) {
-            throw new IllegalStateException("The configuration has a secret, an authenticator is required", e);
+            this.loginManager = createLoginManager(builder, created);
+        } catch (RuntimeException e) {
+            closeQuietly(created);
+            throw e;
         }
         this.manager = new SynchronizationManager(config.synchronization(), builder.statusFile);
         this.wsService = new SyncWsService(manager);
         manager.setBroadcaster(wsService);
         // Javalin needs the routes to be registered when the application is created, the plugins are initialized at the same time
         final List<Exception> failures = new ArrayList<>();
-        this.app = createApp(builder, failures);
+        this.app = createApp(builder, created, failures);
         if (!failures.isEmpty()) {
             close();
             final Exception failure = failures.get(0);
@@ -319,7 +324,63 @@ public class SyncServer implements AutoCloseable {
         manager.setListener(new PluginsListener());
     }
 
-    private Javalin createApp(Builder builder, List<Exception> failures) {
+    /** Creates the plugins: the ones of the builder, and the discovered ones that the configuration activates. They are not initialized. */
+    private List<SyncPlugin> createPlugins(Builder builder) throws IOException {
+        final List<SyncPlugin> all = new ArrayList<>(builder.plugins);
+        if (builder.discoverPlugins) {
+            try {
+                for (SyncPluginFactory factory : PluginDiscovery.discover(SyncPluginFactory.class, builder.pluginsDirectory)) {
+                    if (config.plugins().containsKey(factory.id())) {
+                        all.add(factory.create(config.plugins().get(factory.id())));
+                    }
+                }
+            } catch (IOException | RuntimeException e) {
+                closeQuietly(all);
+                throw e;
+            }
+        }
+        return all;
+    }
+
+    /** Creates the login manager: the authenticator is the one of the builder or, if it has none, the one of the plugin that provides it. */
+    private LoginManager createLoginManager(Builder builder, List<SyncPlugin> created) {
+        try {
+            return new JwtLoginManager(authenticator(builder, created), config.secret(), builder.secureCookie == null ? config.secureCookie() : builder.secureCookie);
+        } catch (NullPointerException e) {
+            throw new IllegalStateException("The configuration has a secret, an authenticator is required", e);
+        }
+    }
+
+    private static Authenticator authenticator(Builder builder, List<SyncPlugin> plugins) {
+        if (builder.authenticator != null) {
+            return builder.authenticator;
+        }
+        SyncPlugin provider = null;
+        Authenticator result = null;
+        for (SyncPlugin plugin : plugins) {
+            final Authenticator authenticator = plugin.authenticator();
+            if (authenticator != null) {
+                if (provider != null) {
+                    throw new IllegalStateException("Plugins " + provider.id() + " and " + plugin.id() + " both provide an authenticator");
+                }
+                provider = plugin;
+                result = authenticator;
+            }
+        }
+        return result;
+    }
+
+    private static void closeQuietly(List<SyncPlugin> plugins) {
+        for (SyncPlugin plugin : plugins) {
+            try {
+                plugin.close();
+            } catch (RuntimeException e) {
+                log.warn("Error while closing plugin {}", plugin.id(), e);
+            }
+        }
+    }
+
+    private Javalin createApp(Builder builder, List<SyncPlugin> created, List<Exception> failures) {
         return Javalin.create(conf -> {
             conf.jsonMapper(new JavalinJackson().updateMapper(mapper -> mapper.registerModule(StatisticsSerializer.getModule())));
             if (builder.staticFiles != null) {
@@ -327,18 +388,40 @@ public class SyncServer implements AutoCloseable {
                 conf.staticFiles.add(builder.staticFiles.toString(), Location.EXTERNAL);
             }
             if (builder.staticResources != null) {
-                // ... then the ones of the application, then the default ones
+                // ... then the ones of the application, then the ones of the plugins, then the default ones
                 conf.staticFiles.add(builder.staticResources, Location.CLASSPATH);
+            }
+            for (SyncPlugin plugin : created) {
+                final String folder = plugin.staticResources();
+                if (folder != null) {
+                    addPluginFiles(conf, plugin, folder);
+                }
             }
             conf.staticFiles.add("/sync4j-web/www", Location.CLASSPATH);
             conf.jetty.modifyWebSocketServletFactory(factory -> factory.setIdleTimeout(Duration.ofMinutes(10)));
             try {
                 registerRoutes(conf.routes);
-                initPlugins(builder, conf.routes);
+                initPlugins(created, conf.routes);
             } catch (IOException | RuntimeException e) {
                 failures.add(e);
             }
         });
+    }
+
+    /**
+     * Adds the static files of a plugin. They are searched with the class loader of the plugin: the ones of a plugin loaded from the plugins directory
+     * are in its jar, that is not in the classpath of the application.
+     */
+    private static void addPluginFiles(JavalinConfig conf, SyncPlugin plugin, String folder) {
+        final Thread thread = Thread.currentThread();
+        final ClassLoader previous = thread.getContextClassLoader();
+        // Javalin finds a classpath folder with the context class loader of the thread, as soon as the folder is added
+        thread.setContextClassLoader(plugin.getClass().getClassLoader());
+        try {
+            conf.staticFiles.add(folder, Location.CLASSPATH);
+        } finally {
+            thread.setContextClassLoader(previous);
+        }
     }
 
     private void registerRoutes(RoutesConfig routes) {
@@ -402,17 +485,9 @@ public class SyncServer implements AutoCloseable {
         return title != null ? title : i18n.messages(language).getOrDefault("app.title", DEFAULT_TITLE);
     }
 
-    private void initPlugins(Builder builder, RoutesConfig routes) throws IOException {
-        final List<SyncPlugin> all = new ArrayList<>(builder.plugins);
-        if (builder.discoverPlugins) {
-            for (SyncPluginFactory factory : PluginDiscovery.discover(SyncPluginFactory.class, builder.pluginsDirectory)) {
-                if (config.plugins().containsKey(factory.id())) {
-                    all.add(factory.create(config.plugins().get(factory.id())));
-                }
-            }
-        }
+    private void initPlugins(List<SyncPlugin> created, RoutesConfig routes) throws IOException {
         final Set<String> ids = new HashSet<>();
-        for (SyncPlugin plugin : all) {
+        for (SyncPlugin plugin : created) {
             if (!ids.add(plugin.id())) {
                 throw new IllegalArgumentException("Plugin " + plugin.id() + " is registered twice");
             }
@@ -477,7 +552,7 @@ public class SyncServer implements AutoCloseable {
         if (loginManager instanceof JwtLoginManager jwt && jwt.isSecured() && !jwt.isSecureCookie()) {
             log.warn("The session cookie is not secure (secureCookie is false): anybody who listens to the network can steal a login. Use https if you can.");
         }
-        if (config.secret() == null) {
+        if (config.secret() == null || config.secret().isBlank()) {
             log.warn("No secret found in config, security is disabled. Don't do that in production. Use JwtLoginManager.buildSecret() to generate a secret.");
         }
     }

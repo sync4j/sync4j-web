@@ -723,6 +723,85 @@ class SyncServerTest {
         assertEquals(0, DiscoveredPluginFactory.CREATED.get());
     }
 
+    /** A plugin that provides an authenticator and static files. */
+    private static SyncPlugin authenticating(String id, Authenticator authenticator, String staticResources, AtomicBoolean closed) {
+        return new SyncPlugin() {
+            @Override
+            public String id() {
+                return id;
+            }
+
+            @Override
+            public Authenticator authenticator() {
+                return authenticator;
+            }
+
+            @Override
+            public String staticResources() {
+                return staticResources;
+            }
+
+            @Override
+            public void close() {
+                closed.set(true);
+            }
+        };
+    }
+
+    @Test
+    void testAPluginCanProvideTheAuthenticator() throws Exception {
+        // The builder has no authenticator, the plugin's one is used
+        server = SyncServer.builder(config(true, "")).statusFile(tmp.resolve("statuses.json")).plugin(authenticating("users", AUTHENTICATOR, null, new AtomicBoolean())).build();
+        server.start(0);
+
+        assertEquals(200, send("POST", "/api/login", "{\"user\":\"alice\",\"password\":\"secret\"}", null).statusCode());
+        assertEquals(401, send("POST", "/api/login", "{\"user\":\"alice\",\"password\":\"wrong\"}", null).statusCode());
+    }
+
+    @Test
+    void testTheAuthenticatorOfTheBuilderIsUsedBeforeTheOneOfAPlugin() throws Exception {
+        final Authenticator refusing = (user, password) -> {
+            throw new AuthenticationFailedException(401, "Refused by the plugin", null);
+        };
+        server = SyncServer.builder(config(true, "")).authenticator(AUTHENTICATOR).statusFile(tmp.resolve("statuses.json")).plugin(authenticating("users", refusing, null, new AtomicBoolean())).build();
+        server.start(0);
+
+        assertEquals(200, send("POST", "/api/login", "{\"user\":\"alice\",\"password\":\"secret\"}", null).statusCode());
+    }
+
+    @Test
+    void testTwoPluginsCanNotProvideTheAuthenticator() throws Exception {
+        final AtomicBoolean firstClosed = new AtomicBoolean();
+        final AtomicBoolean secondClosed = new AtomicBoolean();
+        final SyncServer.Builder builder = SyncServer.builder(config(true, "")).statusFile(tmp.resolve("statuses.json"))
+                .plugin(authenticating("first", AUTHENTICATOR, null, firstClosed)).plugin(authenticating("second", AUTHENTICATOR, null, secondClosed));
+
+        final IllegalStateException e = assertThrows(IllegalStateException.class, builder::build);
+
+        assertTrue(e.getMessage().contains("first") && e.getMessage().contains("second"), e.getMessage());
+        // The plugins that were created are not left open
+        assertTrue(firstClosed.get() && secondClosed.get());
+    }
+
+    @Test
+    void testASecretWithoutAnyAuthenticatorIsRefused() throws Exception {
+        final AtomicBoolean closed = new AtomicBoolean();
+        final SyncServer.Builder builder = SyncServer.builder(config(true, "")).statusFile(tmp.resolve("statuses.json")).plugin(authenticating("nothing", null, null, closed));
+
+        assertThrows(IllegalStateException.class, builder::build);
+        assertTrue(closed.get());
+    }
+
+    @Test
+    void testAPluginCanProvideStaticFiles() throws Exception {
+        // The test resources have a test-www/icons/icon-192.png, as a plugin can have in its jar
+        server = SyncServer.builder(config(false, "")).statusFile(tmp.resolve("statuses.json")).plugin(authenticating("icons", null, "/test-www", new AtomicBoolean())).build();
+        server.start(0);
+
+        assertEquals("application icon", send("GET", "/icons/icon-192.png", null, null).body());
+        assertEquals(200, send("GET", "/icons/icon-512.png", null, null).statusCode(), "The other files are the default ones");
+    }
+
     @Test
     void testPluginReceivesItsConfigurationAndIsClosed() throws Exception {
         final AtomicReference<JsonNode> received = new AtomicReference<>();
