@@ -552,7 +552,7 @@ public class SyncServer implements AutoCloseable {
         if (loginManager instanceof JwtLoginManager jwt && jwt.isSecured() && !jwt.isSecureCookie()) {
             log.warn("The session cookie is not secure (secureCookie is false): anybody who listens to the network can steal a login. Use https if you can.");
         }
-        if (config.secret() == null) {
+        if (config.secret() == null || config.secret().isBlank()) {
             log.warn("No secret found in config, security is disabled. Don't do that in production. Use JwtLoginManager.buildSecret() to generate a secret.");
         }
     }
