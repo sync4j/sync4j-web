@@ -250,6 +250,11 @@ class WebPageBrowserTest {
         browser.waitFor("document.getElementById('statusMessage').textContent.includes('completed')", "the end of the synchronization", SYNCHRONIZATION_TIMEOUT);
         assertEquals("photo one", Files.readString(destination.resolve("a.jpg")));
         assertEquals("photo two", Files.readString(destination.resolve("b.jpg")));
+        // The destination was empty: nothing to compare, but the two files are counted as copied
+        browser.waitFor("document.getElementById('filesProcessed').textContent === '2'", "the number of copied files");
+        assertEquals("2", browser.text("document.getElementById('filesTotal').textContent"));
+        assertEquals("100%", browser.text("document.getElementById('filesPercent').textContent"));
+        assertEquals("0", browser.text("document.getElementById('checksTotal').textContent"));
         assertEquals(List.of(), browser.javascriptErrorsSince(mark));
     }
 
@@ -602,7 +607,8 @@ class WebPageBrowserTest {
         assertEquals("Jamais", browser.text("document.getElementById('lastSyncTime').textContent"));
         browser.evaluate("document.getElementById('startBtn').click()");
         browser.waitFor("document.getElementById('progressBadge').textContent === 'Terminé'", "the end of the synchronization", SYNCHRONIZATION_TIMEOUT);
-        assertEquals("Fichiers vérifiés", browser.text("document.querySelector('.progress-block h3').textContent"));
+        assertEquals(List.of("Fichiers vérifiés", "Fichiers copiés", "Octets copiés"),
+                MAPPER.convertValue(browser.evaluate("Array.from(document.querySelectorAll('.progress-block h3')).map(e => e.textContent)"), List.class));
 
         // The card of the plugin is translated by the page, with the translations of the plugin
         browser.waitFor("document.querySelector('#pluginCards .plugin-card') !== null", "the card of the plugin", SYNCHRONIZATION_TIMEOUT);
