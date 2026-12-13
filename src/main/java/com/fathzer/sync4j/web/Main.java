@@ -23,7 +23,7 @@ import com.fathzer.sync4j.web.security.JwtLoginManager;
  * <ul>
  * <li><code>configPath</code>: the configuration file (<code>config.json</code> by default)</li>
  * <li><code>staticFiles</code>: a directory with files that replace the files of the web page</li>
- * <li><code>pluginsDirectory</code>: a directory whose jar files are searched for plugins and providers, in addition to the classpath</li>
+ * <li><code>pluginsDirectory</code>: a directory whose jar files and sub folders are searched for plugins and providers, in addition to the classpath</li>
  * <li><code>server.port</code>: the port of the server (8080 by default)</li>
  * </ul>
  * <p>
@@ -40,7 +40,7 @@ public final class Main {
     public static final String DEFAULT_CONFIG_PATH = "config.json";
     /** The system property that contains the directory of the static files that replace the files of the default web page. */
     public static final String STATIC_FILES_PROPERTY = "staticFiles";
-    /** The system property that contains a directory whose jar files are searched for plugins and providers (in addition to the classpath). */
+    /** The system property that contains a directory whose jar files and sub folders are searched for plugins and providers (in addition to the classpath). */
     public static final String PLUGINS_DIRECTORY_PROPERTY = "pluginsDirectory";
     /** The name of the file where the statuses of the synchronizations are saved. */
     public static final String STATUS_FILE = "syncStatuses.json";
@@ -81,7 +81,7 @@ public final class Main {
      * @param configFile the configuration file
      * @param statusFile the file where the statuses of the synchronizations are saved
      * @param staticFiles a directory with files that replace the ones of the default web page (null if there is none)
-     * @param pluginsDirectory a directory whose jar files are searched for plugins and providers, in addition to the classpath (null if there is none)
+     * @param pluginsDirectory a directory whose jar files and sub folders are searched for plugins and providers, in addition to the classpath (null if there is none)
      * @return the server
      * @throws IOException if the configuration is invalid or a library is not available
      */

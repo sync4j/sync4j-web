@@ -129,15 +129,23 @@ java -cp "lib/*" com.fathzer.sync4j.web.Main
 
 There are two ways to add providers or plugins to the standalone jar.
 
-**With the plugins directory**, if each one is a single jar:
+**With the plugins directory.** Each **jar** and each **sub folder** of this directory is a plugin (or a provider). A sub folder contains the jar of a plugin and the jars of its dependencies:
+
+```
+plugins/
+├── small-plugin.jar            # a plugin that is a single jar
+└── pcloud/                     # a plugin that is a folder
+    ├── sync4j-pcloud-0.0.3.jar
+    └── ... its dependencies
+```
 
 ```bash
 java -DpluginsDirectory=plugins -jar sync4j-web-0.0.2-standalone.jar
 ```
 
-Each jar of this directory is loaded on its own: it can use the classes of the application (the ones of the standalone jar: sync4j, sync4j-config, Javalin, Jackson, the SLF4J API, ...), **not the ones of the other jars of the directory**. So it only has to contain the dependencies that the application does not have. A dependency that is only in another jar of the directory is not found, and the server does not start (`NoClassDefFoundError`) or ignores the plugin. When the application and a jar both have a class, the one of the application is used.
+Each plugin is loaded on its own: it can use the classes of the application (the ones of the standalone jar: sync4j, sync4j-config, Javalin, Jackson, the SLF4J API, ...) and its own jars, **not the ones of the other plugins**. So it only has to contain the dependencies that the application does not have. A dependency that is not found (for instance because it is in the folder of another plugin) stops the server (`NoClassDefFoundError`) or makes the plugin ignored. When the application and a plugin both have a class, the one of the application is used. To fill the folder of a plugin with Maven, make a project that depends on it and run `mvn dependency:copy-dependencies -DoutputDirectory=plugins/pcloud`.
 
-**With the classpath** otherwise: put the jar files, with their dependencies, in a directory (`plugins` here) and add it to the classpath (`java -jar` ignores the `-cp` option, so the main class has to be given; on Windows, replace `:` with `;`):
+**With the classpath** otherwise: put all the jar files, with their dependencies, in one directory (`plugins` here) and add it to the classpath (`java -jar` ignores the `-cp` option, so the main class has to be given; on Windows, replace `:` with `;`):
 
 ```bash
 java -cp "sync4j-web-0.0.2-standalone.jar:plugins/*" com.fathzer.sync4j.web.Main
@@ -145,7 +153,7 @@ java -cp "sync4j-web-0.0.2-standalone.jar:plugins/*" com.fathzer.sync4j.web.Main
 
 **This configuration has no `secret`, so there is no login: anybody who can reach the server can start the synchronizations.** See [Authentication and the secret](#authentication-and-the-secret) to protect it. A secret needs a plugin that provides the authenticator of the users.
 
-- The settings are system properties, they go **before** `-jar` or the main class: `configPath` (the configuration file, `config.json` by default), `staticFiles` (a directory whose files replace the ones of the page), `pluginsDirectory` (a directory whose jar files are searched for plugins and providers, in addition to the classpath: each of these jars has to contain the dependencies that the application does not have) and `server.port` (8080 by default). For instance: `java -Dserver.port=9000 -cp "lib/*" com.fathzer.sync4j.web.Main`.
+- The settings are system properties, they go **before** `-jar` or the main class: `configPath` (the configuration file, `config.json` by default), `staticFiles` (a directory whose files replace the ones of the page), `pluginsDirectory` (a directory whose jar files and sub folders are searched for plugins and providers, in addition to the classpath, see above) and `server.port` (8080 by default). For instance: `java -Dserver.port=9000 -cp "lib/*" com.fathzer.sync4j.web.Main`.
 - A plugin is activated by its section in the `plugins` of the configuration. It can provide the authenticator of the users (`SyncPlugin.authenticator()`, it is an error if two plugins provide one), the title of the page (the `app.title` key of its translations, see [Who translates what](#who-translates-what)) and the files of the page that it replaces, for instance its icons (`SyncPlugin.staticResources()`). The plugins are searched in the order they are discovered, the first file wins.
 - The statuses of the synchronizations are saved in `syncStatuses.json`, in the working directory.
 - The `--generate-secret` argument (after the jar or the main class) prints a secret for the configuration instead of starting the server.
@@ -216,7 +224,7 @@ The `provider` attribute of a source or destination is the type of a `FileProvid
 
 - `local` and `memory` are provided by sync4j.
 - A provider library that ships its factory is available as soon as it is on the classpath of the application: for instance, add sync4j-pcloud to use `"provider": "pCloud"`.
-- Other ones can be registered with `registry.register(factory)`, or found in the jar files of a directory with `ProviderRegistry.withDefaults(pluginsDirectory)` (see [Discovery of plugins and providers](#discovery-of-plugins-and-providers)).
+- Other ones can be registered with `registry.register(factory)`, or found in the jar files and sub folders of a directory with `ProviderRegistry.withDefaults(pluginsDirectory)` (see [Discovery of plugins and providers](#discovery-of-plugins-and-providers)).
 
 ### Synchronizations
 
@@ -325,11 +333,11 @@ public class MyPlugin implements SyncPlugin {
 The `SyncPluginFactory` implementations (and the `FileProviderFactory` ones, see sync4j-config) are discovered with [plugin-loader](https://github.com/fathzer/plugin-loader):
 
 - on the classpath of the application,
-- and in the jar files of a directory, if one is given (`SyncServer.Builder.pluginsDirectory(dir)` and `ProviderRegistry.withDefaults(dir)`). It allows to add a plugin or a provider to an application without rebuilding it. Each jar is loaded on its own: it can use the classes of the application, and has to contain its other dependencies.
+- and in a directory, if one is given (`SyncServer.Builder.pluginsDirectory(dir)` and `ProviderRegistry.withDefaults(dir)`). It allows to add a plugin or a provider to an application without rebuilding it. Each jar of the directory, and each of its sub folders (with all its jar files), is loaded on its own: it can use the classes of the application and its own jars.
 
 As for `java.util.ServiceLoader`, an implementation is declared in the `META-INF/services/<full name of the interface>` file of its jar (one class name per line) and needs a public constructor without argument.
 
-An implementation that can't be loaded (missing class, wrong type, unreadable jar, ...) is logged and ignored: it does not prevent the other ones to be discovered. The classes of a jar of the directory can use the classes of the application.
+An implementation that can't be loaded (missing class, wrong type, unreadable jar, ...) is logged and ignored: it does not prevent the other ones to be discovered. If a jar of a sub folder can't be read, the whole sub folder is ignored. The plugins of the directory can use the classes of the application.
 
 If the application is packaged in a single jar (for instance with the Maven shade plugin), the `META-INF/services` files of its dependencies have to be merged (`ServicesResourceTransformer`).
 
