@@ -340,8 +340,8 @@ export function mount(container, { library, settings, save }) {
 }
 ```
 
-- The page calls `mount` each time the user selects a library (and after the page is loaded again). `container` is the empty element of the zone of the plugin, `library` the id of the library, `settings` what the form saved before for this library (`{}` if nothing) and `save(data)` saves an object and returns a promise (it fails if the server refuses it). The module is code of the application: it is not sandboxed, and a module that throws only loses its zone.
-- The settings are saved per plugin and library, in the status file of the server (`syncStatuses.json`), so they survive the restarts. A new synchronization does not forget them.
+- The page calls `mount` each time the user selects a library (and after the page is loaded again). `container` is the empty element of the zone of the plugin, `library` the id of the library, `settings` what the form saved before for this library (`{}` if nothing) and `save(data)` saves an object and returns a promise (it fails if the server refuses it, for instance if the JSON text of the object is longer than 65 536 characters). The module is code of the application: it is not sandboxed, and a module that throws only loses its zone.
+- The settings are saved per plugin and library, in the status file of the server (`syncStatuses.json`), so they survive the restarts. A new synchronization does not forget them. They are meant to be small: their JSON text is limited to 65 536 characters per plugin and library. A plugin that needs more has to store its data itself.
 - The plugin reads them with `PluginContext.settings(libraryId)`, for instance in `afterSync`: it gets what the user entered (a missing node if nothing was saved).
 - The page gets the list of the forms from `/api/ui`, the settings are read and written with `/api/libraries/settings/{id}/{pluginId}` (see [API](#api)). The texts of the form are translated like the ones of the page: `i18n.t(key, default)` uses the translations of the plugin (see [Translating a plugin](#translating-a-plugin)).
 
@@ -456,7 +456,7 @@ See also `secureCookie` in the configuration: it is about the cookie that carrie
 | GET | `/manifest.webmanifest` | The manifest of the application (see [Installing the page as an application](#installing-the-page-as-an-application)). Public |
 | GET | `/api/i18n` | The language chosen for the user and its translations: `{"language": "fr", "messages": {...}}` (see [Translations](#translations)). Public too |
 | GET | `/api/libraries/checks/{id}` | The problems found by the plugins in a library: `[{"plugin": "id", "message": {"key": "...", "args": [...]}}]` (empty if none, see [Translating a plugin](#translating-a-plugin)) |
-| GET/PUT | `/api/libraries/settings/{id}/{pluginId}` | What the form of a plugin saved for a library (a JSON object, `{}` if nothing was saved), and saves it (body: a JSON object of at most 64 KB, answer 204). 404 if the library or the plugin (that has to have a form) does not exist |
+| GET/PUT | `/api/libraries/settings/{id}/{pluginId}` | What the form of a plugin saved for a library (a JSON object, `{}` if nothing was saved), and saves it (body: a JSON object of at most 65 536 characters, answer 204, or 413 if it is bigger). 404 if the library or the plugin (that has to have a form) does not exist |
 | WS | `/ws/sync/{libraryId}` | `STATUS`, `PROGRESS` and `PLUGIN` messages |
 | POST/GET/DELETE | `/api/login` | Log in (`{"user", "password"}`), check the login (`{"user"}` or 401), log out. Public |
 

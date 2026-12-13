@@ -46,10 +46,12 @@ public interface SyncPlugin extends SyncListener, AutoCloseable {
      * <br>It is the URL, relative to the root of the page, of a static file that the server serves (see {@link com.fathzer.sync4j.web.SyncServer.Builder#staticResources(String)}),
      * for instance <code>my-plugin/form.js</code>. The page loads it when the user selects a library and calls its <code>mount(container, {library, settings, save})</code>
      * function: <code>container</code> is the (empty) element of the zone, <code>library</code> the id of the library, <code>settings</code> what the plugin saved for this library
-     * (an empty object if it saved nothing) and <code>save(data)</code> saves an object (it returns a promise). <code>mount</code> can return a function, that is called when
+     * (an empty object if it saved nothing) and <code>save(data)</code> saves an object (it returns a promise).
+     * <code>mount</code> can return a function, that is called when
      * the zone is removed (another library is selected). The module is code of the application, it can do anything the page can do.
      * <br>The saved settings are kept between the synchronizations (and the restarts of the server), and the plugin gets them with {@link PluginContext#settings(String)},
      * for instance in {@link #afterSync}.
+     * <br>The settings are meant to be small: their JSON text is limited to 65536 characters (per plugin and library), a bigger one is not saved and the promise fails.
      * @return the URL of the module, null if the plugin has no form (as by default)
      */
     default String formModule() {
