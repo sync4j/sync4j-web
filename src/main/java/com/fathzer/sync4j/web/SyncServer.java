@@ -148,7 +148,7 @@ public class SyncServer implements AutoCloseable {
         }
 
         /**
-         * Sets a directory whose jar files are searched for plugins, in addition to the classpath (see {@link PluginDiscovery}).
+         * Sets a directory whose jar files and sub folders are searched for plugins, in addition to the classpath (see {@link PluginDiscovery}).
          * @param pluginsDirectory a directory (it is ignored if it does not exist)
          * @return this
          */
