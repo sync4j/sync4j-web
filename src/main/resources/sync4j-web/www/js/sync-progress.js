@@ -207,6 +207,13 @@ export class SyncProgress {
             formatValue: (n) => `${n}`
         });
 
+        // The files that are new in the destination are copied without being checked: they have their own block
+        this.filesBlock = ProgressBlock.createProgressBlock(this.progressContent, {
+            title: i18n.t('progress.copiedFiles', 'Copied Files'),
+            idPrefix: 'files',
+            formatValue: (n) => `${n}`
+        });
+
         this.bytesBlock = ProgressBlock.createProgressBlock(this.progressContent, {
             title: i18n.t('progress.copied', 'Copied Bytes'),
             idPrefix: 'bytes',
@@ -313,6 +320,7 @@ export class SyncProgress {
             return;
         }
         this.checksBlock.update(data.checkedFiles);
+        this.filesBlock.update(data.copiedFiles);
         this.bytesBlock.update(data.copiedBytes);
     }
 
@@ -355,6 +363,7 @@ export class SyncProgress {
 
     resetProgress() {
         this.checksBlock.reset();
+        this.filesBlock.reset();
         this.bytesBlock.reset();
         this.clearPluginData();
         this.showState(null);
