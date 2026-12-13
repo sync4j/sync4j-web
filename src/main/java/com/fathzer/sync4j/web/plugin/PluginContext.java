@@ -3,6 +3,7 @@ package com.fathzer.sync4j.web.plugin;
 import java.util.List;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.MissingNode;
 import com.fathzer.sync4j.config.Library;
 import com.fathzer.sync4j.web.security.LoginManager;
 
@@ -43,7 +44,9 @@ public interface PluginContext {
      * @param libraryId the id of the library
      * @return the settings, a missing node if the users saved nothing (never null)
      */
-    JsonNode settings(String libraryId);
+    default JsonNode settings(String libraryId) {
+        return MissingNode.getInstance();
+    }
 
     /**
      * Publishes a message to the users that watch a library.
