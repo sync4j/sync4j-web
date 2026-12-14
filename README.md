@@ -81,7 +81,7 @@ sync4j-web can be used in two ways:
     <dependency>
       <groupId>com.fathzer</groupId>
       <artifactId>sync4j-web</artifactId>
-      <version>0.0.2</version>
+      <version>0.0.3</version>
     </dependency>
     <!-- sync4j-web does not choose where the logs go: without an SLF4J provider, nothing is logged -->
     <dependency>
@@ -119,7 +119,7 @@ mvn dependency:copy-dependencies -DoutputDirectory=lib
 **3. Start the server**, then open <http://localhost:8080>. With the standalone jar:
 
 ```bash
-java -jar sync4j-web-0.0.2-standalone.jar
+java -jar sync4j-web-0.0.3-standalone.jar
 ```
 
 With the jar files of the `lib` directory:
@@ -141,7 +141,7 @@ plugins/
 ```
 
 ```bash
-java -DpluginsDirectory=plugins -jar sync4j-web-0.0.2-standalone.jar
+java -DpluginsDirectory=plugins -jar sync4j-web-0.0.3-standalone.jar
 ```
 
 Each plugin is loaded on its own: it can use the classes of the application (the ones of the standalone jar: sync4j, sync4j-config, Javalin, Jackson, the SLF4J API, ...) and its own jars, **not the ones of the other plugins**. So it only has to contain the dependencies that the application does not have. A dependency that is not found (for instance because it is in the folder of another plugin) stops the server (`NoClassDefFoundError`) or makes the plugin ignored. When the application and a plugin both have a class, the one of the application is used. To fill the folder of a plugin with Maven, make a project that depends on it and run `mvn dependency:copy-dependencies -DoutputDirectory=plugins/pcloud`.
@@ -149,7 +149,7 @@ Each plugin is loaded on its own: it can use the classes of the application (the
 **With the classpath** otherwise: put all the jar files, with their dependencies, in one directory (`plugins` here) and add it to the classpath (`java -jar` ignores the `-cp` option, so the main class has to be given; on Windows, replace `:` with `;`):
 
 ```bash
-java -cp "sync4j-web-0.0.2-standalone.jar:plugins/*" com.fathzer.sync4j.web.Main
+java -cp "sync4j-web-0.0.3-standalone.jar:plugins/*" com.fathzer.sync4j.web.Main
 ```
 
 **This configuration has no `secret`, so there is no login: anybody who can reach the server can start the synchronizations.** See [Authentication and the secret](#authentication-and-the-secret) to protect it. A secret needs a plugin that provides the authenticator of the users.
@@ -167,7 +167,7 @@ Add the dependency to your project (it brings sync4j, [sync4j-config](https://gi
 <dependency>
     <groupId>com.fathzer</groupId>
     <artifactId>sync4j-web</artifactId>
-    <version>0.0.2</version>
+    <version>0.0.3</version>
 </dependency>
 ```
 
@@ -437,7 +437,7 @@ The **secret** is the key that signs the tickets (and checks their signature). O
 
 To generate a secret:
 
-- With the jar of this library, that only needs Java: `java -jar sync4j-web-0.0.2.jar` (with the standalone jar, add `--generate-secret`). It prints `Secret: ` followed by the secret (copy the text that follows `Secret: `).
+- With the jar of this library, that only needs Java: `java -jar sync4j-web-0.0.3.jar` (with the standalone jar, add `--generate-secret`). It prints `Secret: ` followed by the secret (copy the text that follows `Secret: `).
 - With the code: `JwtLoginManager.buildSecret()` (or `SecretGenerator.generate()`). An application can also provide its own command line for that.
 - With another tool: `openssl rand -base64 64 | tr -d '\n'` (`tr` removes the line break that openssl adds in the middle of the text).
 

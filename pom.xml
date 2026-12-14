@@ -6,7 +6,7 @@
     <version>1.1.2</version>
   </parent>
   <artifactId>sync4j-web</artifactId>
-  <version>0.0.2</version>
+  <version>0.0.3</version>
 
   <name>sync4j-web</name>
   <description>A web server to run and monitor sync4j synchronizations, with plugins</description>
