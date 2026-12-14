@@ -27,22 +27,24 @@ import com.fathzer.sync4j.web.security.JwtLoginManager;
 
 class MainTest {
     /** A plugin that is not in the classpath of the application: it provides the authenticator and the icons (the application has nothing else to write). */
-    private static final String PLUGIN_FACTORY = "package jarplugin;\n"
-            + "public class AuthenticatingPluginFactory implements com.fathzer.sync4j.web.plugin.SyncPluginFactory {\n"
-            + "  public String id() { return \"authenticating\"; }\n"
-            + "  public com.fathzer.sync4j.web.plugin.SyncPlugin create(com.fasterxml.jackson.databind.JsonNode config) {\n"
-            + "    return new com.fathzer.sync4j.web.plugin.SyncPlugin() {\n"
-            + "      public String id() { return \"authenticating\"; }\n"
-            + "      public com.fathzer.sync4j.web.security.Authenticator authenticator() {\n"
-            + "        return (user, password) -> {\n"
-            + "          if (\"alice\".equals(user) && \"secret\".equals(password)) { return user; }\n"
-            + "          throw new com.fathzer.sync4j.web.security.AuthenticationFailedException(401, \"Bad credentials\", null);\n"
-            + "        };\n"
-            + "      }\n"
-            + "      public String staticResources() { return \"/jar-www\"; }\n"
-            + "    };\n"
-            + "  }\n"
-            + "}\n";
+    private static final String PLUGIN_FACTORY = """
+            package jarplugin;
+            public class AuthenticatingPluginFactory implements com.fathzer.sync4j.web.plugin.SyncPluginFactory {
+              public String id() { return "authenticating"; }
+              public com.fathzer.sync4j.web.plugin.SyncPlugin create(com.fasterxml.jackson.databind.JsonNode config) {
+                return new com.fathzer.sync4j.web.plugin.SyncPlugin() {
+                  public String id() { return "authenticating"; }
+                  public com.fathzer.sync4j.web.security.Authenticator authenticator() {
+                    return (user, password) -> {
+                      if ("alice".equals(user) && "secret".equals(password)) { return user; }
+                      throw new com.fathzer.sync4j.web.security.AuthenticationFailedException(401, "Bad credentials", null);
+                    };
+                  }
+                  public String staticResources() { return "/jar-www"; }
+                };
+              }
+            }
+            """;
 
     @TempDir
     Path tmp;

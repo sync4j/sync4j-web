@@ -46,6 +46,7 @@ public class SyncRestService {
     private static final String STATUS_KEY = "status";
     private static final String LIBRARY_ID_KEY = "id";
     private static final String LIBRARY_LABEL_KEY = "label";
+    private static final String LIBRARY_NOT_FOUND_KEY = "library.notFound";
 
     private final SynchronizationManager manager;
     private final LoginManager loginManager;
@@ -100,7 +101,7 @@ public class SyncRestService {
         final String libraryId = ctx.pathParam(LIBRARY_ID_KEY);
         final String pluginId = ctx.pathParam(PLUGIN_ID_KEY);
         if (manager.getLibraries().stream().noneMatch(lib -> lib.id().equals(libraryId))) {
-            ctx.status(404).json(Map.of(ERROR_KEY, Message.of("library.notFound", libraryId)));
+            ctx.status(404).json(Map.of(ERROR_KEY, Message.of(LIBRARY_NOT_FOUND_KEY, libraryId)));
             return false;
         }
         if (!hasForm.test(pluginId)) {
@@ -146,7 +147,7 @@ public class SyncRestService {
         final String libraryId = ctx.pathParam(LIBRARY_ID_KEY);
         final Optional<Library> library = manager.getLibraries().stream().filter(lib -> lib.id().equals(libraryId)).findFirst();
         if (library.isEmpty()) {
-            ctx.status(404).json(Map.of(ERROR_KEY, Message.of("library.notFound", libraryId)));
+            ctx.status(404).json(Map.of(ERROR_KEY, Message.of(LIBRARY_NOT_FOUND_KEY, libraryId)));
         } else {
             ctx.json(checker.apply(library.get()));
         }
@@ -170,7 +171,7 @@ public class SyncRestService {
             final SyncBody body = ctx.bodyAsClass(SyncBody.class);
             final Optional<Library> library = manager.getLibraries().stream().filter(lib -> lib.id().equals(libraryId)).findFirst();
             if (library.isEmpty()) {
-                ctx.status(404).json(Map.of(ERROR_KEY, Message.of("library.notFound", libraryId)));
+                ctx.status(404).json(Map.of(ERROR_KEY, Message.of(LIBRARY_NOT_FOUND_KEY, libraryId)));
                 return;
             }
 
