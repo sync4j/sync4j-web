@@ -624,13 +624,13 @@ public class SyncServer implements AutoCloseable {
         if (logo == null) {
             return true;
         }
-        try {
+        try (HttpClient client = HttpClient.newHttpClient()) {
             final URI uri = URI.create("http://localhost:" + app.port() + "/").resolve(logo);
             if (!"localhost".equals(uri.getHost()) || uri.getPort() != app.port()) {
                 return true;
             }
             final HttpRequest request = HttpRequest.newBuilder(uri).timeout(LOGO_TIMEOUT).build();
-            return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.discarding()).statusCode() == 200;
+            return client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode() == 200;
         } catch (IllegalArgumentException | IOException e) {
             log.debug("Error while searching the logo {}", logo, e);
             return false;
