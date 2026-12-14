@@ -1,3 +1,5 @@
+// Deliberate choice: the issue java:S2143 reported by Sonar (use the java.time API) is accepted here.
+// The dates are computed with java.time, java.util.Date is only used because the API of jjwt requires it.
 package com.fathzer.sync4j.web.security;
 
 import java.io.IOException;

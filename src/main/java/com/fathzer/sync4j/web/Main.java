@@ -59,6 +59,8 @@ public final class Main {
      * @param args the arguments, {@value #GENERATE_SECRET_OPTION} to print a new secret instead of starting the server
      * @throws IOException if the configuration is invalid or a library is not available
      */
+    // Deliberate choice: standard output is the interface of --generate-secret, and a secret must not go to the logs.
+    @SuppressWarnings("java:S106")
     public static void main(String[] args) throws IOException {
         if (args.length > 0 && GENERATE_SECRET_OPTION.equals(args[0])) {
             System.out.println("Secret: " + JwtLoginManager.buildSecret());
